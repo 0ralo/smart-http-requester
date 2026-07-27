@@ -48,9 +48,7 @@ async def pre_check():
 async def pre_shutdown():
     logger.info("Server is shutting down")
     results = await asyncio.gather(
-        close_rabbitmq(),
-        close_redis(),
-        return_exceptions=True
+        close_rabbitmq(), close_redis(), return_exceptions=True
     )
 
     # Логируем ошибки, если они были

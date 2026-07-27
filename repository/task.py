@@ -130,9 +130,7 @@ class TaskRepository:
         raw_tasks = query.fetchall()
         return [TaskResponse.model_validate(task) for task in raw_tasks]
 
-    async def cancel_task(
-        self, task_id: UUID
-    ) -> tuple[TaskResponse, int, str] | None:
+    async def cancel_task(self, task_id: UUID) -> tuple[TaskResponse, int, str] | None:
         """
         Cancel task by setting status to canceled.
         Returns tuple (TaskResponse, user_id, old_status) if successful, None if task not found

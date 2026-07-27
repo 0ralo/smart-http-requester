@@ -64,11 +64,10 @@ async def request_create(
             "Task created successfully: task_id=%s user_id=%s", task.id, user.id
         )
         return task
-    except Exception as exc: # noqa: BLE001 exceptions caught deeper
+    except Exception as exc:  # noqa: BLE001 exceptions caught deeper
         logger.exception("Task creation failed for user_id=%s", user.id)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(exc)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
         )
 
 
@@ -244,7 +243,7 @@ async def request_create_batch(
     except ValueError as exc:
         logger.warning("Batch task creation rejected for user_id=%s: %s", user.id, exc)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    except Exception as exc: # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("Batch task creation failed for user_id=%s", user.id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)

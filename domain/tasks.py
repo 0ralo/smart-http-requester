@@ -20,15 +20,12 @@ class TaskNotFoundError(Exception):
     """Task does not exist"""
 
 
-
 class AccessDeniedError(Exception):
     """User does not have access to this task"""
 
 
-
 class InvalidTaskStatusError(Exception):
     """Task is in an invalid state for this operation"""
-
 
 
 async def create_request_task(
@@ -68,12 +65,14 @@ async def create_request_task(
         try:
             payload = json.dumps({"task_id": str(task.id)})
             await publish_task(payload, attempts=task.max_attempts)
-            logger.info("Request task published: task_id=%s user_id=%s", task.id, user_id)
+            logger.info(
+                "Request task published: task_id=%s user_id=%s", task.id, user_id
+            )
         except (AMQPConnectionError, AMQPError) as e:
             logger.error("Failed to publish to RabbitMQ, task_id=%s", task.id)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Message queue is unavailable"
+                detail="Message queue is unavailable",
             ) from e
 
         # Confirm RMQ publication
@@ -85,7 +84,7 @@ async def create_request_task(
         logger.error("Integrity error for user_id=%s: %s", user_id, e)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Task already exists or invalid user_id"
+            detail="Task already exists or invalid user_id",
         ) from e
 
     except OperationalError as e:
@@ -93,7 +92,7 @@ async def create_request_task(
         logger.error("Database operational error: %s", e)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database is unavailable"
+            detail="Database is unavailable",
         ) from e
 
     except SQLAlchemyError as e:
@@ -101,15 +100,16 @@ async def create_request_task(
         logger.exception("Database error for user_id=%s", user_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal database error"
+            detail="Internal database error",
         ) from e
 
     except ValidationError as e:
         await session.rollback()
-        logger.error("Validation error for task_id=%s: %s", task.id if task else None, e)
+        logger.error(
+            "Validation error for task_id=%s: %s", task.id if task else None, e
+        )
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=e.errors()
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=e.errors()
         ) from e
 
     except Exception as e:
@@ -117,7 +117,7 @@ async def create_request_task(
         logger.exception("Unexpected error creating task for user_id=%s", user_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal server error"
+            detail="Internal server error",
         ) from e
 
     finally:
