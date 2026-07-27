@@ -25,7 +25,7 @@ def is_str_uuid(value: str) -> bool:
 def authorization(privileges=0):
     async def wrapper(
         token: Annotated[str, Depends(oauth2_scheme)],
-        session: AsyncSession = Depends(get_db),
+        session: Annotated[AsyncSession, Depends(get_db)],
     ) -> User:
         if not is_str_uuid(token):
             logger.warning("Authentication rejected: invalid token format")

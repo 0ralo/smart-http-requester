@@ -1,17 +1,18 @@
 """Middleware for collecting Prometheus metrics."""
 
+import time
+
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
-import time
 
 from services.logger import logger
 from services.metrics import (
-    http_requests_total,
+    get_endpoint_name,
     http_request_duration_seconds,
     http_request_size_bytes,
-    http_response_size_bytes,
     http_requests_in_progress,
-    get_endpoint_name,
+    http_requests_total,
+    http_response_size_bytes,
 )
 
 

@@ -1,8 +1,8 @@
 import datetime
-from typing import Optional, Literal
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 
 class BaseModelFromAttributes(BaseModel):
@@ -12,27 +12,27 @@ class BaseModelFromAttributes(BaseModel):
 class TaskCreate(BaseModel):
     url: HttpUrl
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"] = "GET"
-    headers: Optional[dict[str, str]] = None
-    body: Optional[str] = None
+    headers: dict[str, str] | None = None
+    body: str | None = None
     max_attempts: int = Field(default=5, le=20)
 
 
 class TaskUpdate(BaseModel):
     url: HttpUrl
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"] = "GET"
-    headers: Optional[dict[str, str]] = None
-    body: Optional[str] = None
+    headers: dict[str, str] | None = None
+    body: str | None = None
 
 
 class TaskResponse(BaseModelFromAttributes):
     id: UUID
     url: HttpUrl
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"]
-    headers: Optional[dict[str, str]]
-    body: Optional[str]
+    headers: dict[str, str] | None
+    body: str | None
     status: str
     attempt_count: int
     max_attempts: int
-    result: Optional[dict]
+    result: dict | None
     created_at: datetime.datetime
-    updated_at: Optional[datetime.datetime]
+    updated_at: datetime.datetime | None

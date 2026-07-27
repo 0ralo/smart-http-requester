@@ -1,7 +1,6 @@
 import datetime
-from typing import Optional
 
-from pydantic import BaseModel, field_validator, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class UserCredentials(BaseModel):
@@ -43,9 +42,9 @@ class UserIdPassword(BaseModelFromAttributes):
 class User(BaseModelFromAttributes):
     username: str
     id: int
-    privileges: Optional[int]
+    privileges: int | None
 
 
 class UserMe(BaseModelFromAttributes):
     username: str
-    valid_until: Optional[datetime.datetime]
+    valid_until: datetime.datetime | None

@@ -1,15 +1,13 @@
 import uuid
-from typing import Optional
 from uuid import UUID
 
 from loguru import logger
-from sqlalchemy import text, BindParameter, TEXT, Integer
+from sqlalchemy import TEXT, BindParameter, Integer, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as UUIDType
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.dialects.postgresql import UUID as UUIDType, JSONB
 
 from schemas import TaskCreate, TaskResponse
-import json
-from services.redis_service import get_redis
 
 
 class TaskRepository:
@@ -21,8 +19,8 @@ class TaskRepository:
         user_id: int,
         url: str,
         method: str,
-        headers: Optional[dict],
-        body: Optional[str],
+        headers: dict | None,
+        body: str | None,
         max_attempts: int,
         status: str = "pending",
     ) -> TaskResponse:
@@ -48,7 +46,7 @@ class TaskRepository:
         )
         return TaskResponse.model_validate(raw_task)
 
-    async def get_task_by_id(self, task_id: UUID) -> Optional[tuple[TaskResponse, int]]:
+    async def get_task_by_id(self, task_id: UUID) -> tuple[TaskResponse, int] | None:
         """Get task by ID with user_id for ownership check"""
         query = await self.session.execute(
             text("""
@@ -134,7 +132,7 @@ class TaskRepository:
 
     async def cancel_task(
         self, task_id: UUID
-    ) -> Optional[tuple[TaskResponse, int, str]]:
+    ) -> tuple[TaskResponse, int, str] | None:
         """
         Cancel task by setting status to canceled.
         Returns tuple (TaskResponse, user_id, old_status) if successful, None if task not found
@@ -188,9 +186,9 @@ class TaskRepository:
         task_id: UUID,
         url: str,
         method: str,
-        headers: Optional[dict],
-        body: Optional[str],
-    ) -> Optional[tuple[TaskResponse, int, str]]:
+        headers: dict | None,
+        body: str | None,
+    ) -> tuple[TaskResponse, int, str] | None:
         """
         Update task data (only url, method, headers, body).
         Returns tuple (TaskResponse, user_id, status) if successful, None if task not found
@@ -239,16 +237,6 @@ class TaskRepository:
         )
         raw_task = query.fetchone()
         task = TaskResponse.model_validate(raw_task)
-
-        # If status changed (unlikely here), publish update
-        try:
-            new_status = task.status
-            if current_status != new_status:
-                payload = json.dumps({"task_id": str(task.id), "status": new_status})
-                redis = await get_redis()
-                await redis.publish("tasks.status", payload)
-        except Exception as e:
-            logger.error(f"Error while processing task: {e}")
 
         return task, user_id, current_status
 

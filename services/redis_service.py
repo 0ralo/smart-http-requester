@@ -1,5 +1,4 @@
 import time
-from typing import Optional
 
 import redis.asyncio as redis
 from redis.commands.core import AsyncScript
@@ -32,7 +31,7 @@ async def close_redis() -> None:
         _redis_client = None
 
 
-script: Optional[AsyncScript] = None
+script: AsyncScript | None = None
 
 
 async def get_script():

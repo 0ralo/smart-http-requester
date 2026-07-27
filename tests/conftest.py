@@ -1,16 +1,14 @@
 """Pytest configuration and shared fixtures."""
 
 import hashlib
-from typing import AsyncGenerator
+import os
+from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
 from pydantic import HttpUrl
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
-
-
-import os
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 os.environ["PYTEST_RUNNING"] = "1"
 
@@ -23,31 +21,32 @@ with (
 ):
     from application import app as fastapi_app
 
+import datetime
+from uuid import uuid4
+
 from domain.auth import (
-    UserAlreadyExists,
-    UnknownException,
     PasswordIsIncorrect,
+    UnknownException,
+    UserAlreadyExists,
     UserDoesNotExists,
 )
 from schemas import (
-    UserRegisterBody,
-    UserLoginBody,
-    UserRegisterResponse,
     AccessTokenResponse,
     TaskCreate,
     TaskResponse,
     TaskUpdate,
     User,
+    UserLoginBody,
     UserMe,
+    UserRegisterBody,
+    UserRegisterResponse,
 )
-import datetime
-from uuid import uuid4
 
 
 @pytest.fixture
 async def client(app):
     """Create an async client for testing."""
-    from httpx import AsyncClient, ASGITransport
+    from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
@@ -56,7 +55,7 @@ async def client(app):
 
 
 @pytest.fixture
-async def db_session() -> AsyncGenerator[AsyncSession, None]:
+async def db_session() -> AsyncGenerator[AsyncSession]:
     """Create an in-memory SQLite async session for testing."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
 
@@ -157,7 +156,7 @@ def mock_task_response() -> TaskResponse:
         attempt_count=0,
         max_attempts=5,
         result=None,
-        created_at=datetime.datetime.now(),
+        created_at=datetime.datetime.now(datetime.UTC),
         updated_at=None,
     )
 
@@ -260,7 +259,7 @@ def mock_user_me(valid_username: str) -> UserMe:
     """Fixture for a mocked UserMe response."""
     return UserMe(
         username=valid_username,
-        valid_until=datetime.datetime.now() + datetime.timedelta(days=7),
+        valid_until=datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=7),
     )
 
 

@@ -4,8 +4,9 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette import status
 from starlette.middleware.base import BaseHTTPMiddleware
-from services.redis_service import check_rate_limit
+
 from config import settings
+from services.redis_service import check_rate_limit
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -30,6 +31,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         response.headers["X-RateLimit-Limit"] = str(settings.rate_limit)
         response.headers["X-RateLimit-Remaining"] = str(settings.rate_limit - total)
         response.headers["X-RateLimit-Reset"] = datetime.datetime.strftime(
-            datetime.datetime.fromtimestamp(reset_time), "%H:%M:%S"
+            datetime.datetime.fromtimestamp(reset_time, tz=datetime.UTC), "%H:%M:%S"
         )
         return response

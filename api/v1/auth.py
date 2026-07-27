@@ -1,29 +1,29 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.params import Security
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from domain.auth import (
-    UserAlreadyExists,
-    UnknownException,
-    get_token,
     PasswordIsIncorrect,
+    UnknownException,
+    UserAlreadyExists,
     UserDoesNotExists,
     create_user,
     delete_token,
-    refresh_token,
-    get_user_info,
+    get_token,
     get_token_for_docs,
+    get_user_info,
+    refresh_token,
 )
 from middleware.auth import authorization
 from schemas import (
-    UserRegisterBody,
-    UserRegisterResponse,
-    UserLoginBody,
     AccessTokenResponse,
     User,
+    UserLoginBody,
+    UserRegisterBody,
+    UserRegisterResponse,
 )
 from schemas.auth import UserMe
 from services.database import get_db
@@ -36,7 +36,7 @@ auth_router = APIRouter(prefix="/auth", tags=["auth"])
 @auth_router.post("/register", summary="Register a new user")
 async def auth_register(
     data: UserRegisterBody,
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserRegisterResponse:
     """
     Register a new user in the system.
@@ -68,7 +68,7 @@ async def auth_register(
 @auth_router.post("/login", summary="Login user and get access token")
 async def auth_login(
     data: UserLoginBody,
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> AccessTokenResponse:
     """
     Authenticate user and retrieve access token.
@@ -98,7 +98,7 @@ async def auth_login(
 @auth_router.post("/logout", summary="Logout user")
 async def auth_logout(
     user: Annotated[User, Security(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     """
     Invalidate the current user's access token and log them out.
@@ -119,7 +119,7 @@ async def auth_logout(
 @auth_router.post("/refresh", summary="Refresh access token")
 async def auth_refresh(
     user: Annotated[User, Security(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> AccessTokenResponse:
     """
     Refresh the current user's access token with a new valid token.
@@ -140,7 +140,7 @@ async def auth_refresh(
 @auth_router.get("/me", summary="Return user info")
 async def auth_verify(
     user: Annotated[User, Security(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserMe:
     """
     Get information about the current authenticated user.
@@ -159,8 +159,8 @@ async def auth_verify(
 
 @auth_router.post("/token", include_in_schema=False)
 async def token(
-    form_data: OAuth2PasswordRequestForm = Depends(),
-    session: AsyncSession = Depends(get_db),
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> AccessTokenResponse:
     logger.info("Docs token request for username=%s", form_data.username)
     try:

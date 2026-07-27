@@ -1,7 +1,7 @@
 import argon2
 import bcrypt
-
 from loguru import logger
+
 from config import settings
 
 if not settings.use_argon:
@@ -41,7 +41,7 @@ else:
             logger.error(
                 f"Hashing error: {e} for password={password[len(password) // 4 :]}{'*' * (len(password) // 4 * 3)}"
             )
-            raise e
+            raise
 
     def check_password(password, hashed_password: bytes):
         try:

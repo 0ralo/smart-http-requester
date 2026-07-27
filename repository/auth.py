@@ -1,10 +1,9 @@
 import uuid
-from typing import Optional
 
-from sqlalchemy import text, BindParameter, TEXT, Integer, Uuid
+from sqlalchemy import TEXT, BindParameter, Integer, Uuid, text
 from sqlalchemy.dialects.postgresql import BYTEA
 
-from schemas import UserRegisterResponse, UserIdPassword, User, UserMe
+from schemas import User, UserIdPassword, UserMe, UserRegisterResponse
 from services.logger import logger
 
 
@@ -58,7 +57,7 @@ class AuthRepository:
             logger.debug("Repository: access token created for user_id=%s", user_id)
             return token
 
-    async def delete_token(self, user_id) -> Optional[int]:
+    async def delete_token(self, user_id) -> int | None:
         logger.debug("Repository: deleting token for user_id=%s", user_id)
         async with self.manager as session:
             query = await session.execute(

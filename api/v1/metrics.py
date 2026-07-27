@@ -1,7 +1,7 @@
 """Metrics endpoint for Prometheus."""
 
 from fastapi import APIRouter
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.responses import Response
 
 metrics_router = APIRouter(tags=["metrics"])

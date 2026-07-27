@@ -1,6 +1,6 @@
 import hashlib
-import asyncpg
 
+import asyncpg
 import sqlalchemy
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,11 +8,11 @@ from core import hash_password
 from core.auth import check_password
 from repository import AuthRepository
 from schemas import (
-    UserRegisterBody,
-    UserLoginBody,
-    UserRegisterResponse,
     AccessTokenResponse,
+    UserLoginBody,
     UserMe,
+    UserRegisterBody,
+    UserRegisterResponse,
 )
 from services.logger import logger
 

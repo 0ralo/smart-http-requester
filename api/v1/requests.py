@@ -1,24 +1,24 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Depends, Query, status, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from middleware.auth import authorization, is_str_uuid
 from domain.tasks import (
+    AccessDeniedError,
+    InvalidTaskStatusError,
+    TaskNotFoundError,
+    cancel_request_task,
     create_request_task,
     create_request_tasks_batch,
     get_request_task,
     get_user_request_tasks,
-    cancel_request_task,
     update_request_task,
-    TaskNotFoundError,
-    AccessDeniedError,
-    InvalidTaskStatusError,
 )
+from middleware.auth import authorization, is_str_uuid
 from repository import AuthRepository
-from schemas import TaskCreate, TaskResponse, User, TaskUpdate
-from services.database import get_db, async_session
+from schemas import TaskCreate, TaskResponse, TaskUpdate, User
+from services.database import async_session, get_db
 from services.logger import logger
 
 
@@ -47,7 +47,7 @@ requests_router = APIRouter(prefix="/requests", tags=["requests"])
 async def request_create(
     task_data: TaskCreate,
     user: Annotated[User, Depends(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> TaskResponse:
     """
     Create a new HTTP request task.
@@ -58,28 +58,25 @@ async def request_create(
     - **body**: Optional request body
     - **max_attempts**: Maximum number of retry attempts (1-20) - default: 5
     """
-    logger.info(
-        "Task creation requested by user_id=%s for url=%s", user.id, task_data.url
-    )
     try:
         task = await create_request_task(user.id, task_data, session)
         logger.info(
             "Task created successfully: task_id=%s user_id=%s", task.id, user.id
         )
-    except Exception as exc:
+        return task
+    except Exception as exc: # noqa: BLE001 exceptions caught deeper
         logger.exception("Task creation failed for user_id=%s", user.id)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc)
         )
-
-    return task
 
 
 @requests_router.get("/{task_id}", summary="Get task information")
 async def request_info(
     task_id: UUID,
     user: Annotated[User, Depends(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> TaskResponse:
     """
     Get task information by ID.
@@ -109,7 +106,7 @@ async def request_info(
 @requests_router.get("/", summary="Get current user tasks")
 async def request_user_tasks(
     user: Annotated[User, Depends(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
     skip: Annotated[int, Query(ge=0, description="Number of tasks to skip")] = 0,
     limit: Annotated[
         int, Query(ge=1, le=100, description="Number of tasks to return")
@@ -135,7 +132,7 @@ async def request_user_tasks(
 async def request_delete(
     task_id: UUID,
     user: Annotated[User, Depends(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> TaskResponse:
     """
     Cancel a task and remove it from the processing queue.
@@ -183,7 +180,7 @@ async def request_update(
     task_id: UUID,
     task_data: TaskUpdate,
     user: Annotated[User, Depends(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> TaskResponse:
     """
     Update task data.
@@ -229,7 +226,7 @@ async def request_update(
 async def request_create_batch(
     tasks_data: list[TaskCreate],
     user: Annotated[User, Depends(authorization())],
-    session: AsyncSession = Depends(get_db),
+    session: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[TaskResponse]:
     """
     Create multiple HTTP request tasks in one database transaction.
@@ -247,7 +244,7 @@ async def request_create_batch(
     except ValueError as exc:
         logger.warning("Batch task creation rejected for user_id=%s: %s", user.id, exc)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    except Exception as exc:
+    except Exception as exc: # noqa: BLE001
         logger.exception("Batch task creation failed for user_id=%s", user.id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)

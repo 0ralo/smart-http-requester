@@ -1,4 +1,3 @@
-from typing import Union
 
 import aio_pika
 from aio_pika import ExchangeType
@@ -87,7 +86,7 @@ async def ensure_structure(max_attempts: int = DEFAULT_MAX_ATTEMPTS) -> None:
     await setup_rabbitmq_with_retries()
 
 
-async def publish_task(payload: Union[bytes, str], attempts: int = 0) -> None:
+async def publish_task(payload: bytes | str, attempts: int = 0) -> None:
     logger.debug("Publishing RabbitMQ task with attempts=%s", attempts)
     conn = await get_rabbitmq()
     channel = await conn.channel()

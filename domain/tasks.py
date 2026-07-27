@@ -1,32 +1,34 @@
 import json
 from uuid import UUID
 
+from aiormq import AMQPConnectionError, AMQPError
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette import status
 
 from repository import TaskRepository
 from schemas import TaskCreate, TaskResponse, TaskUpdate
 from services.logger import logger
+from services.metrics import tasks_completed_total, tasks_created_total
 from services.rabbitmq import publish_task
-from services.metrics import tasks_created_total, tasks_completed_total
 
 
 # Custom exceptions
 class TaskNotFoundError(Exception):
     """Task does not exist"""
 
-    pass
 
 
 class AccessDeniedError(Exception):
     """User does not have access to this task"""
 
-    pass
 
 
 class InvalidTaskStatusError(Exception):
     """Task is in an invalid state for this operation"""
 
-    pass
 
 
 async def create_request_task(
@@ -48,27 +50,80 @@ async def create_request_task(
     repo = TaskRepository(session)
     logger.info("Creating request task for user_id=%s url=%s", user_id, task_data.url)
 
-    # Create task in database
-    task = await repo.create_task(
-        user_id=user_id,
-        url=str(task_data.url),
-        method=task_data.method,
-        headers=task_data.headers,
-        body=task_data.body,
-        max_attempts=task_data.max_attempts,
-        status="BEFORE RMQ",
-    )
-    await session.commit()
+    task = None
+    try:
+        # Create task in database
+        task = await repo.create_task(
+            user_id=user_id,
+            url=str(task_data.url),
+            method=task_data.method,
+            headers=task_data.headers,
+            body=task_data.body,
+            max_attempts=task_data.max_attempts,
+            status="BEFORE RMQ",
+        )
+        await session.commit()
 
-    # Publish task to RabbitMQ queue
-    payload = json.dumps({"task_id": str(task.id)})
-    await publish_task(payload, attempts=task.max_attempts)
-    logger.info("Request task published: task_id=%s user_id=%s", task.id, user_id)
+        # Publish task to RabbitMQ queue
+        try:
+            payload = json.dumps({"task_id": str(task.id)})
+            await publish_task(payload, attempts=task.max_attempts)
+            logger.info("Request task published: task_id=%s user_id=%s", task.id, user_id)
+        except (AMQPConnectionError, AMQPError) as e:
+            logger.error("Failed to publish to RabbitMQ, task_id=%s", task.id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Message queue is unavailable"
+            ) from e
 
-    await repo.confirm_rmq_task(task.id)
-    await session.commit()
+        # Confirm RMQ publication
+        await repo.confirm_rmq_task(task.id)
+        await session.commit()
 
-    tasks_created_total.inc()
+    except IntegrityError as e:
+        await session.rollback()
+        logger.error("Integrity error for user_id=%s: %s", user_id, e)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Task already exists or invalid user_id"
+        ) from e
+
+    except OperationalError as e:
+        await session.rollback()
+        logger.error("Database operational error: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable"
+        ) from e
+
+    except SQLAlchemyError as e:
+        await session.rollback()
+        logger.exception("Database error for user_id=%s", user_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal database error"
+        ) from e
+
+    except ValidationError as e:
+        await session.rollback()
+        logger.error("Validation error for task_id=%s: %s", task.id if task else None, e)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=e.errors()
+        ) from e
+
+    except Exception as e:
+        await session.rollback()
+        logger.exception("Unexpected error creating task for user_id=%s", user_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error"
+        ) from e
+
+    finally:
+        if task:
+            tasks_created_total.inc()
+
     return task
 
 

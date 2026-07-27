@@ -62,7 +62,7 @@ class TestRequestCreate:
             patch(
                 "middleware.auth.AuthRepository.get_user_by_token"
             ) as mock_get_user_by_token,
-            patch("api.v1.requests.create_request_task") as mock_create_request_task,
+            patch("api.v1.requests.create_request_task", new_callable=AsyncMock) as mock_create_request_task,
         ):
             mock_get_db.return_value = AsyncMock(spec=AsyncSession)
             mock_auth_get_db.return_value = AsyncMock(spec=AsyncSession)
@@ -74,6 +74,10 @@ class TestRequestCreate:
                 json=task_create_body.model_dump(mode="json"),
                 headers={"Authorization": f"Bearer {valid_token}"},
             )
+
+            # Добавим отладочный вывод
+            print(f"Status: {response.status_code}")
+            print(f"Response text: {response.text}")
 
             assert response.status_code == 500
 

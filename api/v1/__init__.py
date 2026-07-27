@@ -1,7 +1,8 @@
 from fastapi import APIRouter
+
 from .auth import auth_router
-from .requests import requests_router
 from .metrics import metrics_router
+from .requests import requests_router
 
 router = APIRouter(prefix="/v1")
 

@@ -1,6 +1,6 @@
 """Prometheus metrics collection for FastAPI endpoints."""
 
-from prometheus_client import Counter, Histogram, Gauge
+from prometheus_client import Counter, Gauge, Histogram
 
 # HTTP Request metrics
 http_requests_total = Counter(
