@@ -1,10 +1,10 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from pydantic import ValidationError, HttpUrl, BaseModel
-from unittest.mock import patch, MagicMock
+from pydantic import BaseModel, HttpUrl, ValidationError
 
-from core.task import check_if_public_ip, check_if_ip, validate_public_ip
+from core.task import check_if_ip, check_if_public_ip, validate_public_ip
 from schemas.task import SafeHttpUrl
-
 
 # ===== ТЕСТЫ ДЛЯ ВСПОМОГАТЕЛЬНЫХ ФУНКЦИЙ =====
 

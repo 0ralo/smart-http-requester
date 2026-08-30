@@ -1,11 +1,11 @@
-from typing import Optional, Union
+
+import ipaddress
 
 import dns.resolver
 from pydantic import HttpUrl
-import ipaddress
 
 
-def check_if_ip(ip: Optional[str]) -> bool:
+def check_if_ip(ip: str | None) -> bool:
     if ip is None:
         return False
     try:
@@ -15,7 +15,7 @@ def check_if_ip(ip: Optional[str]) -> bool:
         return False
 
 
-def check_if_public_ip(ip: Optional[str]) -> bool:
+def check_if_public_ip(ip: str | None) -> bool:
     if ip is None:
         return False
     try:
@@ -40,8 +40,6 @@ def validate_public_ip(value: HttpUrl) -> bool:
         return True
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
         return False
-    except Exception:
-        return False
 
 
 def validate_for_field(value: HttpUrl) -> HttpUrl:
@@ -49,4 +47,4 @@ def validate_for_field(value: HttpUrl) -> HttpUrl:
     if ok:
         return value
     else:
-        raise ValueError(f"Local/private IPs are not allowed")
+        raise ValueError("Local/private IPs are not allowed")

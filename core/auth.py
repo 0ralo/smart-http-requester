@@ -1,8 +1,6 @@
-import hashlib
 
 import argon2
 import bcrypt
-
 from loguru import logger
 
 from config import settings
@@ -42,7 +40,7 @@ else:
             return hash_str.encode()
         except argon2.exceptions.HashingError as e:
             logger.error(f"Hashing error: {e} for password")
-            raise e
+            raise
 
     def check_password(password, hashed_password: bytes):
         try:
