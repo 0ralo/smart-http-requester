@@ -1,6 +1,7 @@
 """Tests for the Prometheus metrics endpoint."""
-from httpx import AsyncClient, ASGITransport
+
 import pytest
+from httpx import AsyncClient
 
 
 @pytest.mark.asyncio

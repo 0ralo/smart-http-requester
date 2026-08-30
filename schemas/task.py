@@ -1,10 +1,12 @@
 import datetime
 from typing import Optional, Literal, Annotated
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ConfigDict, HttpUrl, AfterValidator
 
 from core.task import validate_for_field
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 
 class BaseModelFromAttributes(BaseModel):

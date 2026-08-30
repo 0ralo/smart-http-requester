@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import logging
-from logging.handlers import TimedRotatingFileHandler
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Optional
-
 
 DEFAULT_LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 DEFAULT_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -12,8 +10,8 @@ DEFAULT_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 def setup_logger(
     name: str = "smart_http_requester",
-    log_dir: Optional[Path | str] = None,
-    log_file: Optional[Path | str] = None,
+    log_dir: Path | str | None = None,
+    log_file: Path | str | None = None,
     level: int = logging.INFO,
     rotate_days: int = 7,
 ) -> logging.Logger:
@@ -33,10 +31,9 @@ def setup_logger(
             handler.close()
 
     formatter = logging.Formatter(DEFAULT_LOG_FORMAT, datefmt=DEFAULT_DATE_FORMAT)
-    file_handler = TimedRotatingFileHandler(
+    file_handler = RotatingFileHandler(
         filename=str(log_file_path),
-        when="D",
-        interval=1,
+        maxBytes=10_485_760,  # 10 MB
         backupCount=rotate_days,
         encoding="utf-8",
     )

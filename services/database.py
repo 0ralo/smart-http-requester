@@ -1,8 +1,8 @@
-from typing import AsyncGenerator
+from collections.abc import AsyncGenerator
 
 from sqlalchemy import text
 from sqlalchemy.engine import URL
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from config import settings
 from services.logger import logger
@@ -23,19 +23,14 @@ engine = create_async_engine(
     future=True,
 )
 
-async_session = async_sessionmaker(
-    engine,
-    expire_on_commit=False
-)
+async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def database_ping() -> bool:
     logger.debug("Pinging database")
     try:
         async with async_session() as session:
-            query = await session.execute(text(
-                """select 1"""
-            ))
+            query = await session.execute(text("""select 1"""))
             result = query.scalar_one() == 1
             logger.debug("Database ping successful")
             return result
@@ -44,7 +39,7 @@ async def database_ping() -> bool:
         raise
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
+async def get_db() -> AsyncGenerator[AsyncSession]:
     logger.debug("Opening database session")
     async with async_session() as session:
         try:

@@ -1,16 +1,17 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+
 from api.v1 import router as router_v1
 from config import settings
+from middleware.metrics import MetricsMiddleware
 from middleware.rate_limit import RateLimitMiddleware
-
 from services.database import database_ping
 from services.logger import logger
-from services.redis_service import close_redis, get_redis
 from services.rabbitmq import close_rabbitmq, get_rabbitmq, setup_rabbitmq_with_retries
-from middleware.metrics import MetricsMiddleware
+from services.redis_service import close_redis, get_redis
 
 
 @asynccontextmanager
@@ -35,7 +36,10 @@ async def pre_check():
         logger.debug("RabbitMQ connection is established")
         await setup_rabbitmq_with_retries()
         logger.debug("RabbitMQ structure is established")
-        logger.debug("%s will be used as hash algorithm", "argon" if settings.use_argon else "bcrypt")
+        logger.debug(
+            "%s will be used as hash algorithm",
+            "argon" if settings.use_argon else "bcrypt",
+        )
     except Exception:
         logger.exception("Startup pre-check failed")
         raise
@@ -43,11 +47,14 @@ async def pre_check():
 
 async def pre_shutdown():
     logger.info("Server is shutting down")
-    try:
-        await close_rabbitmq()
-        await close_redis()
-    except Exception:
-        logger.exception("Shutdown cleanup failed")
+    results = await asyncio.gather(
+        close_rabbitmq(), close_redis(), return_exceptions=True
+    )
+
+    # Логируем ошибки, если они были
+    for i, result in enumerate(results):
+        if isinstance(result, Exception):
+            logger.error("Shutdown error in component %s: %s", i, result)
 
 
 def get_description():
@@ -55,12 +62,13 @@ def get_description():
         content = f.read()
     return content
 
+
 app = FastAPI(
     title="HTTP-requester API documentation",
     lifespan=lifespan,
     openapi_url="/api/openapi.json",
     debug=settings.debug,
-    description=get_description()
+    description=get_description(),
 )
 if os.getenv("PYTEST_RUNNING") != "1":
     app.add_middleware(RateLimitMiddleware)
