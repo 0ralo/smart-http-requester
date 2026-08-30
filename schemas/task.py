@@ -8,9 +8,7 @@ from core.task import validate_for_field
 
 
 class BaseModelFromAttributes(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True
-    )
+    model_config = ConfigDict(from_attributes=True)
 
 
 SafeHttpUrl = Annotated[HttpUrl, AfterValidator(validate_for_field)]

@@ -1,4 +1,3 @@
-
 import argon2
 import bcrypt
 from loguru import logger

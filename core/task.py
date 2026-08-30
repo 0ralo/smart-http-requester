@@ -1,4 +1,3 @@
-
 import ipaddress
 
 import dns.resolver
@@ -34,15 +33,15 @@ def validate_public_ip(value: HttpUrl) -> bool:
         return check_if_public_ip(host)
 
     try:
-        answers = dns.resolver.resolve(host, 'A')
+        answers = dns.resolver.resolve(host, "A")
         for answer in answers:
             ip_str = str(answer)
             if not check_if_public_ip(ip_str):
                 return False
         return True
-    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+    except dns.resolver.NXDOMAIN, dns.resolver.NoAnswer:
         return False
-    except Exception as e: # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         logger.error(e)
         return False
 
