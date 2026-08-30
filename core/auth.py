@@ -38,7 +38,7 @@ else:
             hash_str = ph.hash(password)
             return hash_str.encode()
         except argon2.exceptions.HashingError as e:
-            logger.error(f"Hashing error: {e} for password={password[len(password) // 4:]}{'*' * (len(password) // 4 * 3)}")
+            logger.error(f"Hashing error: {e} for password")
             raise e
 
     def check_password(password, hashed_password: bytes):
@@ -46,7 +46,7 @@ else:
             hash_str = hashed_password.decode('utf-8')
             ph.verify(hash_str, password)
             if ph.check_needs_rehash(hash_str):
-                logger.info(f"Password rehash need for {password}")
+                logger.info(f"Password rehash need for {hashed_password}")
                 return True
             return True
         except argon2.exceptions.VerifyMismatchError:

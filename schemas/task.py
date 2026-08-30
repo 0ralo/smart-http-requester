@@ -1,8 +1,10 @@
 import datetime
-from typing import Optional, Literal
+from typing import Optional, Literal, Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict, HttpUrl
+from pydantic import BaseModel, Field, ConfigDict, HttpUrl, AfterValidator
+
+from core.task import validate_for_field
 
 
 class BaseModelFromAttributes(BaseModel):
@@ -11,8 +13,11 @@ class BaseModelFromAttributes(BaseModel):
     )
 
 
+SafeHttpUrl = Annotated[HttpUrl, AfterValidator(validate_for_field)]
+
+
 class TaskCreate(BaseModel):
-    url: HttpUrl
+    url: SafeHttpUrl
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"] = "GET"
     headers: Optional[dict[str, str]] = None
     body: Optional[str] = None
@@ -20,7 +25,7 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    url: HttpUrl
+    url: SafeHttpUrl
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"] = "GET"
     headers: Optional[dict[str, str]] = None
     body: Optional[str] = None
@@ -28,7 +33,7 @@ class TaskUpdate(BaseModel):
 
 class TaskResponse(BaseModelFromAttributes):
     id: UUID
-    url: HttpUrl
+    url: SafeHttpUrl
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"]
     headers: Optional[dict[str, str]]
     body: Optional[str]
