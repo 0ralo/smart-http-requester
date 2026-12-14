@@ -17,6 +17,8 @@ async def get_redis() -> redis.Redis:
             host=settings.redis_host,
             port=settings.redis_port,
             db=0,
+            password=settings.redis_password,
+            socket_timeout=3,
             decode_responses=True,
             socket_connect_timeout=3,
         )
@@ -24,10 +26,11 @@ async def get_redis() -> redis.Redis:
 
 
 async def close_redis() -> None:
-    global _redis_client
+    global _redis_client, script
+    script = None
     if _redis_client is not None:
         logger.debug("Closing Redis client")
-        await _redis_client.close()
+        await _redis_client.aclose()
         _redis_client = None
 
 
@@ -72,7 +75,7 @@ async def init_script():
             else
                 redis.call("INCR", current_key)
                 redis.call("EXPIRE", current_key, window * 2)
-                redis.call("EXPIRE", previous_key, window * 2)
+
 
                 return {1, total + 1, reset_time}
             end
@@ -87,4 +90,4 @@ async def check_rate_limit(
     script = await get_script()
     now = int(time.time())
     result = await script(keys=[key], args=[limit, window, now])
-    return result[0], result[1], result[2]
+    return bool(result[0]), result[1], result[2]

@@ -1,19 +1,11 @@
-FROM python:3.14-alpine
-
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+FROM python:3.14-slim
+COPY --from=uv /uv /usr/local/bin/uv
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
-
-# Copy requirements list
-COPY ../../pyproject.toml .
-
-# Install requirements
-RUN pip install --no-cache-dir -e .
-
-# Copy app
-COPY ../.. .
-
-# Create logs directory
-RUN mkdir -p logs
-
-# Run app
-#CMD ["python", "-m", "uvicorn", "application:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
-CMD ["python", "-m", "granian", "--interface", "asgi", "application:app", "--workers", "2", "--host", "0.0.0.0", "--port", "8000"]
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --no-cache
+COPY . .
+RUN useradd --system --no-create-home --uid 10001 requester
+USER requester
+CMD ["sh", "docker/api/start.sh"]

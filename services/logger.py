@@ -44,4 +44,12 @@ def setup_logger(
     return logger
 
 
-logger = setup_logger()
+logger = logging.getLogger("smart_http_requester")
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+    logger.addHandler(logging.StreamHandler())
+logger.propagate = False
+
+# Transport libraries may include credentials, bindings or query text.
+for name in ("aio_pika", "aiormq", "sqlalchemy.engine", "sqlalchemy.pool"):
+    logging.getLogger(name).setLevel(logging.CRITICAL)

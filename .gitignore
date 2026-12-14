@@ -6,3 +6,7 @@ logs
 *.pyc
 .coverage
 bandit-report.json
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+.coverage.*

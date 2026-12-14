@@ -6,7 +6,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.tasks import AccessDeniedError, InvalidTaskStatusError, TaskNotFoundError
+from domain.tasks import (
+    AccessDeniedError,
+    InvalidBatchError,
+    InvalidTaskStatusError,
+    TaskNotFoundError,
+)
 from schemas import TaskCreate, TaskResponse, TaskUpdate, User
 
 
@@ -43,7 +48,7 @@ class TestRequestCreate:
                 headers={"Authorization": f"Bearer {valid_token}"},
             )
 
-            assert response.status_code == 200
+            assert response.status_code == 202
             data = response.json()
             assert data["id"] == str(mock_task_response.id)
             assert data["url"] == str(task_create_body.url)
@@ -76,10 +81,6 @@ class TestRequestCreate:
                 json=task_create_body.model_dump(mode="json"),
                 headers={"Authorization": f"Bearer {valid_token}"},
             )
-
-            # Добавим отладочный вывод
-            print(f"Status: {response.status_code}")
-            print(f"Response text: {response.text}")
 
             assert response.status_code == 500
 
@@ -271,7 +272,9 @@ class TestRequestDelete:
             mock_get_db.return_value = AsyncMock(spec=AsyncSession)
             mock_auth_get_db.return_value = AsyncMock(spec=AsyncSession)
             mock_get_user_by_token.return_value = _mock_user_for_auth(mock_user)
-            mock_cancel_task.return_value = mock_task_response
+            mock_cancel_task.return_value = mock_task_response.model_copy(
+                update={"status": "canceled"}
+            )
 
             response = await client.delete(
                 f"/v1/requests/{task_id}",
@@ -279,7 +282,7 @@ class TestRequestDelete:
             )
 
             assert response.status_code == 200
-            assert response.json()["status"] == mock_task_response.status
+            assert response.json()["status"] == "canceled"
 
     async def test_delete_request_not_found(
         self,
@@ -526,7 +529,7 @@ class TestRequestBatch:
                 headers={"Authorization": f"Bearer {valid_token}"},
             )
 
-            assert response.status_code == 200
+            assert response.status_code == 202
             assert len(response.json()) == 1
 
     async def test_create_tasks_batch_validation_error(
@@ -571,7 +574,7 @@ class TestRequestBatch:
             mock_get_db.return_value = AsyncMock(spec=AsyncSession)
             mock_auth_get_db.return_value = AsyncMock(spec=AsyncSession)
             mock_get_user_by_token.return_value = _mock_user_for_auth(mock_user)
-            mock_create_batch.side_effect = ValueError("bad batch")
+            mock_create_batch.side_effect = InvalidBatchError()
 
             response = await client.post(
                 "/v1/requests/batch",

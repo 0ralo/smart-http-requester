@@ -1,134 +1,174 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/api/Dockerfile
+  restart: unless-stopped
+  networks: [backend]
+  stop_grace_period: 30s
+
+x-postgres: &postgres
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DATABASE: ${POSTGRES_DATABASE:-development}
+  POSTGRES_USER: ${POSTGRES_USER:-requester}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python docker/init_env.py first}
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: ${RABBITMQ_USER:-requester}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+  RABBITMQ_VHOST: /
+  OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-0.5}
+
+x-worker: &worker
+  depends_on:
+    outbox: {condition: service_healthy}
+  restart: unless-stopped
+  networks: [backend, egress]
+  stop_grace_period: 1m
+  profiles: [workers]
+
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: postgres
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
     environment:
-      POSTGRES_USER: dev
-      POSTGRES_PASSWORD: dev
-      POSTGRES_DB: development
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-requester}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DATABASE:-development}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d
-    command: ["docker-entrypoint.sh", "postgres"]
-    networks:
-      - app-network
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dev -d development"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   redis:
     image: redis:7-alpine
-    container_name: redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    networks:
-      - app-network
+    networks: [backend]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command: ["sh", "-ec", "exec redis-server --save '' --appendonly no --requirepass \"$$REDIS_PASSWORD\""]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
 
   rabbitmq:
     image: rabbitmq:3.12-management-alpine
-    container_name: rabbitmq
+    hostname: rabbitmq
+    networks: [backend]
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-requester}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    networks:
-      - app-network
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "ping"]
-      interval: 10s
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
 
   api:
-    build:
-      context: .
-      dockerfile: docker/api/Dockerfile
-    container_name: api
-    ports:
-      - "8000:8000"
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [backend, frontend]
     environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DATABASE: development
-      POSTGRES_USER: dev
-      POSTGRES_PASSWORD: dev
+      <<: *postgres
+      OUTBOX_MODE: external
+      API_WORKERS: ${API_WORKERS:-2}
       REDIS_HOST: redis
-      REDIS_PORT: 6379
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASSWORD: guest
-      RABBITMQ_VHOST: ""
-      DEBUG: false
-      USE_ARGON: true
-    volumes:
-      - ./logs:/app/logs
-      - .:/app
-    networks:
-      - app-network
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      RATE_LIMIT: ${RATE_LIMIT:-100}
+      USE_ARGON: ${USE_ARGON:-true}
+      HASH_WORKERS: ${HASH_WORKERS:-2}
+      DNS_TIMEOUT: ${DNS_TIMEOUT:-3}
+      DNS_CONCURRENCY: ${DNS_CONCURRENCY:-16}
+      ALLOWED_DOMAINS: "${ALLOWED_DOMAINS:-[]}"
+      ALLOWED_PORTS: "${ALLOWED_PORTS:-[80,443]}"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  outbox:
+    <<: *app
+    environment: *postgres
+    command: ["python", "-m", "outbox"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import asyncio; from services.rabbitmq import queue_depth; asyncio.run(queue_depth.read())"]
+      interval: 10s
+      timeout: 6s
+      retries: 10
+
+  worker-go:
+    <<: *worker
+    build: ${GO_WORKER_DIR:-../worker-go}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-requester}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DATABASE:-development}?sslmode=disable
+      RMQ_URL: amqp://${RABBITMQ_USER:-requester}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
+      RMQ_QUEUE: tasks.queue
+      RMQ_CONSUMER: go-consumer
+
+  worker-rust:
+    <<: *worker
+    build: ${RUST_WORKER_DIR:-../worker-rust}
+    configs:
+      - source: rust_settings
+        target: /Settings.yml
 
   prometheus:
-    image: prom/prometheus:latest
-    container_name: prometheus
-    ports:
-      - "9090:9090"
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    ports: ["127.0.0.1:9090:9090"]
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
-    networks:
-      - app-network
-    depends_on:
-      - api
+    networks: [frontend]
+    depends_on: [api]
 
   grafana:
-    image: grafana/grafana:latest
-    container_name: grafana
-    ports:
-      - "3000:3000"
+    image: grafana/grafana:12.1.1
+    profiles: [monitoring]
+    ports: ["127.0.0.1:3000:3000"]
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-      - GF_SECURITY_ADMIN_USER=admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD}
     volumes:
       - grafana_data:/var/lib/grafana
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
-    networks:
-      - app-network
-    depends_on:
-      - prometheus
+    networks: [frontend]
+    depends_on: [prometheus]
+
+configs:
+  rust_settings:
+    content: |
+      database:
+        host: postgres
+        port: 5432
+        database: "${POSTGRES_DATABASE:-development}"
+        user: "${POSTGRES_USER:-requester}"
+        password: "${POSTGRES_PASSWORD}"
+      rabbitmq:
+        host: rabbitmq
+        port: 5672
+        user: "${RABBITMQ_USER:-requester}"
+        password: "${RABBITMQ_PASSWORD}"
+        vhost: "/"
+      worker:
+        name: rust-consumer
 
 volumes:
   postgres_data:
-  redis_data:
   rabbitmq_data:
   prometheus_data:
   grafana_data:
 
 networks:
-  app-network:
-    driver: bridge
+  backend: {internal: true}
+  frontend: {}
+  egress: {}

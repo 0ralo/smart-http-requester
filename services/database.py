@@ -1,55 +1,40 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncIterator
 
 from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from config import settings
-from services.logger import logger
-
-postgres_url = URL.create(
-    drivername="postgresql+asyncpg",
-    username=settings.postgres_user,
-    password=settings.postgres_password,
-    host=settings.postgres_host,
-    port=settings.postgres_port,
-    database=settings.postgres_database,
-)
 
 engine = create_async_engine(
-    postgres_url,
+    URL.create(
+        "postgresql+asyncpg",
+        username=settings.postgres_user,
+        password=settings.postgres_password,
+        host=settings.postgres_host,
+        port=settings.postgres_port,
+        database=settings.postgres_database,
+    ),
     pool_pre_ping=True,
-    echo=True,
-    future=True,
+    pool_timeout=5,
+    echo=False,
+    hide_parameters=True,
+    connect_args={
+        "timeout": 5,
+        "command_timeout": 10,
+        "server_settings": {"timezone": "UTC"},
+    },
 )
-
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def database_ping() -> bool:
-    logger.debug("Pinging database")
-    try:
-        async with async_session() as session:
-            query = await session.execute(text("""select 1"""))
-            result = query.scalar_one() == 1
-            logger.debug("Database ping successful")
-            return result
-    except Exception:
-        logger.exception("Database ping failed")
-        raise
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT id FROM task_outbox LIMIT 0"))
+        return True
 
 
-async def get_db() -> AsyncGenerator[AsyncSession]:
-    logger.debug("Opening database session")
+async def get_db() -> AsyncIterator[AsyncSession]:
+    # The domain layer owns transaction boundaries, including read-only requests.
     async with async_session() as session:
-        try:
-            yield session
-            await session.commit()
-            logger.debug("Database session committed")
-        except Exception:
-            await session.rollback()
-            logger.exception("Database session rollback due to error")
-            raise
-        finally:
-            await session.close()
-            logger.debug("Database session closed")
+        yield session

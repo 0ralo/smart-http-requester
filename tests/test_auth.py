@@ -61,10 +61,9 @@ class TestAuthRegister:
         mock_metrics,
     ):
         """Test registration fails with internal server error."""
-        from domain.auth import UnknownException
 
         with patch("api.v1.auth.create_user") as mock_create_user:
-            mock_create_user.side_effect = UnknownException
+            mock_create_user.side_effect = RuntimeError("private")
 
             response = await client.post(
                 "/v1/auth/register",

@@ -1,189 +1,35 @@
-# Prometheus Metrics Integration
+# API and queue metrics
 
-Этот проект включает интеграцию с Prometheus для сбора метрик HTTP эндпоинтов и операций приложения.
+Prometheus scrapes `GET /v1/metrics` every 15 seconds in the optional monitoring profile. The endpoint needs Redis for the same per-IP limit as the rest of the API. Restrict its network access. The Grafana dashboard uses the provisioned `prometheus` data source.
 
-## Доступные метрики
+| Series | Meaning |
+| --- | --- |
+| `http_requests_total{method,endpoint,status}` | Completed API requests and status codes, including rejections. |
+| `http_requests_in_progress{method,endpoint}` | Active handlers. A scrape can count itself. |
+| `http_request_duration_seconds` | Histogram of elapsed API time, including admission and persistence. Worker latency is separate. |
+| `http_request_size_bytes`, `http_response_size_bytes` | Histograms of ASGI body bytes read and sent. Early rejections may read zero bytes. |
+| `auth_attempts_total{type,status}` | Login and registration handler outcomes. Schema validation can stop a request before the handler. |
+| `tasks_created_total` | Number of committed tasks. Each accepted item in a batch increments the counter. |
+| `tasks_completed_total{status="canceled"}` | Successful cancellations through this API. This series excludes worker outcomes. |
+| `tasks_in_queue` | Ready messages from a passive declaration of `tasks.queue`. Excludes in-flight, retry and dead-letter messages. |
+| `outbox_pending` | PostgreSQL event rows, including active leases and delayed backup retries. |
 
-### HTTP Метрики
+The two queue gauges are sampled independently at scrape time. An unavailable source produces `NaN`. A delayed backup can coexist with a broker delivery. Adding the gauges would double-count some work. Use `max` across replicas of the same stack for shared-source gauges. Separate unrelated stacks with target labels.
 
-#### `http_requests_total`
-Счетчик всех HTTP запросов.
-- **Тип:** Counter
-- **Лейблы:** `method`, `endpoint`, `status`
-- **Пример:** `http_requests_total{method="POST",endpoint="/v1/requests",status="201"}`
+## Multiple API processes
 
-#### `http_request_duration_seconds`
-Гистограмма длительности HTTP запросов.
-- **Тип:** Histogram
-- **Лейблы:** `method`, `endpoint`
-- **Бакеты:** 0.01, 0.05, 0.1, 0.5, 1.0, 2.5, 5.0, 10.0 секунд
+Initialize a clean, writable `PROMETHEUS_MULTIPROC_DIR` before importing the application or starting Granian. All children of that server share one directory. The supplied start script creates it on each boot. Keep a distinct directory per replica. On graceful shutdown the application marks the worker dead so the live in-progress gauge can drop its contribution. After a hard kill, stale files can affect that gauge until the server restarts.
 
-#### `http_request_size_bytes`
-Размер входящих HTTP запросов.
-- **Тип:** Histogram
-- **Лейблы:** `method`, `endpoint`
+HTTP labels use a bounded method list and endpoint templates. Unknown paths map to `unmatched`. The API never uses a concrete UUID, user or destination as a label.
 
-#### `http_response_size_bytes`
-Размер исходящих HTTP ответов.
-- **Тип:** Histogram
-- **Лейблы:** `method`, `endpoint`
+## Useful PromQL
 
-#### `http_requests_in_progress`
-Количество активных HTTP запросов.
-- **Тип:** Gauge
-- **Лейблы:** `method`, `endpoint`
-
-### Метрики задач (Tasks)
-
-#### `tasks_created_total`
-Счетчик созданных задач.
-- **Тип:** Counter
-
-#### `tasks_completed_total`
-Счетчик завершенных задач.
-- **Тип:** Counter
-- **Лейблы:** `status` (canceled, completed, failed)
-
-#### `tasks_in_queue`
-Количество задач в очереди.
-- **Тип:** Gauge
-
-### Метрики аутентификации
-
-#### `auth_attempts_total`
-Счетчик попыток аутентификации.
-- **Тип:** Counter
-- **Лейблы:** `type` (register, login), `status` (success, unauthorized, conflict, not_found, error)
-
-## Использование
-
-### 1. Установка зависимостей
-
-Зависимость `prometheus-client` уже добавлена в `pyproject.toml`:
-
-```bash
-pip install -e .
-```
-
-### 2. Запуск приложения
-
-```bash
-python -m uvicorn application:app --host 0.0.0.0 --port 8000
-```
-
-или
-
-```bash
-granian --host 0.0.0.0 --port 8000 --interface asgi application:app
-```
-
-### 3. Доступ к метрикам
-
-Метрики доступны по адресу: `http://localhost:8000/v1/metrics`
-
-Выведет текст в формате Prometheus:
-
-```
-# HELP http_requests_total Total HTTP requests
-# TYPE http_requests_total counter
-http_requests_total{endpoint="/v1/requests",method="POST",status="201"} 42.0
-http_requests_total{endpoint="/v1/auth/login",method="POST",status="200"} 15.0
-# ... и остальные метрики
-```
-
-### 4. Конфигурация Prometheus
-
-Создайте `prometheus.yml` в корне проекта:
-
-```yaml
-global:
-  scrape_interval: 15s
-  evaluation_interval: 15s
-
-scrape_configs:
-  - job_name: 'smart-http-requester'
-    static_configs:
-      - targets: ['localhost:8000']
-    metrics_path: '/v1/metrics'
-```
-
-### 5. Запуск Prometheus
-
-```bash
-docker run -d \
-  -p 9090:9090 \
-  -v $(pwd)/prometheus.yml:/etc/prometheus/prometheus.yml \
-  prom/prometheus
-```
-
-Prometheus будет доступен по адресу: `http://localhost:9090`
-
-## Примеры запросов Prometheus
-
-### Общее количество запросов по эндпоинтам
 ```promql
-sum by (endpoint) (http_requests_total)
+sum(rate(tasks_created_total[5m]))
+max(tasks_in_queue)
+max(outbox_pending)
+histogram_quantile(0.95, sum by (le, endpoint) (rate(http_request_duration_seconds_bucket[5m])))
+sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
 ```
 
-### Средняя длительность запроса
-```promql
-avg(http_request_duration_seconds_bucket)
-```
-
-### Количество активных запросов
-```promql
-http_requests_in_progress
-```
-
-### Процент успешных регистраций
-```promql
-sum(auth_attempts_total{type="register",status="success"}) / 
-sum(auth_attempts_total{type="register"})
-```
-
-### Ошибки при входе
-```promql
-sum(auth_attempts_total{type="login",status!="success"})
-```
-
-## Middleware
-
-Middleware `MetricsMiddleware` автоматически:
-- Отслеживает время выполнения каждого запроса
-- Записывает размер запроса и ответа
-- Отсчитывает количество активных запросов
-- Категоризирует запросы по методу, эндпоинту и коду ответа
-
-ID в URL (UUID) автоматически заменяются на `{id}` для группировки метрик:
-- `/requests/550e8400-e29b-41d4-a716-446655440000` → `/requests/{id}`
-
-## Интеграция с инструментами мониторинга
-
-Метрики поддерживают интеграцию с:
-- **Prometheus** - прямой скрейп
-- **Grafana** - визуализация
-- **AlertManager** - оповещения
-- **VictoriaMetrics** - долгосрочное хранилище
-- **Datadog** - облачный мониторинг (через prometheus agent)
-
-## Примеры Grafana дашбордов
-
-### Базовый дашборд
-```json
-{
-  "panels": [
-    {
-      "title": "Total Requests",
-      "targets": [{"expr": "sum(http_requests_total)"}]
-    },
-    {
-      "title": "Request Duration",
-      "targets": [{"expr": "avg(http_request_duration_seconds)"}]
-    },
-    {
-      "title": "Error Rate",
-      "targets": [{"expr": "sum(http_requests_total{status=~\"5..\"})/sum(http_requests_total)"}]
-    }
-  ]
-}
-```
+Watch for a failed scrape, missing or non-numeric gauges, or an outbox that keeps growing while delivery stops. A queue depth of zero can also mean every message is in flight. Inspect `tasks.dlq`, the broker's unacknowledged count and the database before concluding that execution is healthy. This dashboard has no independent worker exporter.

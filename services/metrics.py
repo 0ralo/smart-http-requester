@@ -33,16 +33,18 @@ http_requests_in_progress = Gauge(
     "http_requests_in_progress",
     "Number of HTTP requests currently being processed",
     ["method", "endpoint"],
+    multiprocess_mode="livesum",
 )
 
 # Task-specific metrics
 tasks_created_total = Counter("tasks_created_total", "Total number of tasks created")
 
 tasks_completed_total = Counter(
-    "tasks_completed_total", "Total number of completed tasks", ["status"]
+    "tasks_completed_total",
+    "Terminal outcomes recorded by the API (cancellations only)",
+    ["status"],
 )
 
-tasks_in_queue = Gauge("tasks_in_queue", "Number of tasks currently in queue")
 
 # Authentication metrics
 auth_attempts_total = Counter(
@@ -50,17 +52,25 @@ auth_attempts_total = Counter(
 )
 
 
-def get_endpoint_name(path: str) -> str:
-    """Convert path to endpoint name by replacing IDs with placeholders."""
-    import re
+_KNOWN = {
+    "/v1/auth/" + name
+    for name in ("login", "logout", "register", "me", "refresh", "token")
+}
+_KNOWN.update(
+    {
+        "/v1/metrics",
+        "/v1/requests/",
+        "/v1/requests/batch",
+        "/docs",
+        "/redoc",
+        "/api/openapi.json",
+    }
+)
 
-    # Replace UUID patterns with {id}
-    endpoint = re.sub(
-        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-        "{id}",
-        path,
-        flags=re.IGNORECASE,
-    )
-    # Replace numeric IDs with {id}
-    endpoint = re.sub(r"/\d+/", "/{id}/", endpoint)
-    return endpoint
+
+def get_endpoint_name(path: str) -> str:
+    if path in _KNOWN:
+        return path
+    if path.startswith("/v1/requests/") and path.count("/") == 3:
+        return "/v1/requests/{task_id}"
+    return "unmatched"

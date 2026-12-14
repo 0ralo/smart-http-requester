@@ -1,11 +1,10 @@
 import hashlib
+from uuid import UUID
 
-import asyncpg
-import sqlalchemy
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core import hash_password
-from core.auth import check_password
+from core.auth import check_password, hash_password, password_job
 from repository import AuthRepository
 from schemas import (
     AccessTokenResponse,
@@ -14,140 +13,82 @@ from schemas import (
     UserRegisterBody,
     UserRegisterResponse,
 )
-from services.logger import logger
 
 
-class UserAlreadyExists(Exception):
-    pass
+class UserAlreadyExists(Exception): ...
 
 
-class UnknownException(Exception):
-    pass
+class UserDoesNotExists(Exception): ...
 
 
-class UserDoesNotExists(Exception):
-    pass
+class PasswordIsIncorrect(Exception): ...
 
 
-class PasswordIsIncorrect(Exception):
-    pass
+class SessionExpired(Exception): ...
 
 
 async def create_user(
     session: AsyncSession, data: UserRegisterBody
 ) -> UserRegisterResponse:
-    logger.info("Creating user with username=%s", data.username)
-    hashed = hash_password(data.password_hash)
-    repo = AuthRepository(session)
-    try:
-        user = await repo.create_new_user(data.username, hashed)
-        logger.info(
-            "User created successfully: username=%s user_id=%s",
-            data.username,
-            user.user_id,
-        )
-        return user
-    except sqlalchemy.exc.IntegrityError as e:
-        unique_violation_types = tuple(
-            cls
-            for cls in (
-                getattr(asyncpg.exceptions, "UniqueViolation", None)
-                if asyncpg is not None
-                else None,
-                getattr(asyncpg.exceptions, "UniqueViolationError", None)
-                if asyncpg is not None
-                else None,
-            )
-            if cls is not None
-        )
-        if unique_violation_types and isinstance(e.orig, unique_violation_types):
-            logger.warning(
-                "User creation failed: username already exists (%s)", data.username
-            )
+    hashed = await password_job(hash_password, data.password_hash)
+    async with session.begin():
+        user = await AuthRepository(session).create_new_user(data.username, hashed)
+        if user is None:
             raise UserAlreadyExists
-        logger.exception(
-            "Unexpected database error while creating user %s", data.username
-        )
-        raise UnknownException
+        return user
+
+
+async def _login(
+    session: AsyncSession, username: str, digest: str
+) -> AccessTokenResponse:
+    repo = AuthRepository(session)
+    async with session.begin():
+        user = await repo.get_user_id_password(username)
+    if user is None:
+        raise UserDoesNotExists
+    # Return the connection to the pool before waiting for a hashing slot.
+    if not await password_job(check_password, digest, user.password_hash):
+        raise PasswordIsIncorrect
+    async with session.begin():
+        token = await repo.get_access_token_by_user_id(user.user_id)
+        return AccessTokenResponse(access_token=str(token))
 
 
 async def get_token(session: AsyncSession, data: UserLoginBody) -> AccessTokenResponse:
-    repo = AuthRepository(session)
-    logger.debug("Generating token for username=%s", data.username)
-    id_with_hash = await repo.get_user_id_password(data.username)
-    if id_with_hash is None:
-        logger.warning(
-            "Token generation failed: username not found (%s)", data.username
-        )
-        raise UserDoesNotExists
-    password_correct = check_password(data.password_hash, id_with_hash.password_hash)
-    if not password_correct:
-        logger.warning(
-            "Token generation failed: invalid password for username=%s", data.username
-        )
-        raise PasswordIsIncorrect
-    token = await repo.get_access_token_by_user_id(id_with_hash.user_id)
-    logger.info(
-        "Token generated successfully for username=%s user_id=%s",
-        data.username,
-        id_with_hash.user_id,
-    )
-    return AccessTokenResponse(access_token=str(token))
+    return await _login(session, data.username, data.password_hash)
 
 
 async def get_token_for_docs(
     session: AsyncSession, login: str, password: str
 ) -> AccessTokenResponse:
-    repo = AuthRepository(session)
-    logger.debug("Generating docs token for username=%s", login)
-    id_with_hash = await repo.get_user_id_password(login)
-    if id_with_hash is None:
-        logger.warning("Docs token generation failed: username not found (%s)", login)
-        raise UserDoesNotExists
-    password_hash = hashlib.sha256(password.encode()).hexdigest()
-    password_correct = check_password(password_hash, id_with_hash.password_hash)
-    if not password_correct:
-        logger.warning(
-            "Docs token generation failed: invalid password for username=%s", login
+    try:
+        credentials = UserLoginBody(
+            username=login, password_hash=hashlib.sha256(password.encode()).hexdigest()
         )
-        raise PasswordIsIncorrect
-    token = await repo.get_access_token_by_user_id(id_with_hash.user_id)
-    logger.info(
-        "Docs token generated successfully for username=%s user_id=%s",
-        login,
-        id_with_hash.user_id,
-    )
-    return AccessTokenResponse(access_token=str(token))
+    except ValidationError:
+        raise PasswordIsIncorrect from None
+    return await get_token(session, credentials)
 
 
-async def delete_token(session: AsyncSession, user_id: int) -> int:
-    repo = AuthRepository(session)
-    logger.info("Deleting token for user_id=%s", user_id)
-    deleted_id = await repo.delete_token(user_id)
-    if deleted_id is None:
-        logger.warning("Token deletion failed: user_id=%s not found", user_id)
-        raise UserDoesNotExists
-    logger.info("Token deleted successfully for user_id=%s", user_id)
-    return deleted_id
+async def delete_token(session: AsyncSession, user_id: int, token: UUID) -> None:
+    async with session.begin():
+        if await AuthRepository(session).delete_token(user_id, token) is None:
+            raise SessionExpired
 
 
-async def refresh_token(session: AsyncSession, user_id: int) -> AccessTokenResponse:
-    repo = AuthRepository(session)
-    logger.info("Refreshing token for user_id=%s", user_id)
-    token = await repo.refresh_user_token(user_id)
-    if token is None:
-        logger.warning("Token refresh failed: user_id=%s not found", user_id)
-        raise UserDoesNotExists
-    logger.info("Token refreshed successfully for user_id=%s", user_id)
-    return AccessTokenResponse(access_token=str(token))
+async def refresh_token(
+    session: AsyncSession, user_id: int, token: UUID
+) -> AccessTokenResponse:
+    async with session.begin():
+        new = await AuthRepository(session).refresh_user_token(user_id, token)
+        if new is None:
+            raise SessionExpired
+        return AccessTokenResponse(access_token=str(new))
 
 
-async def get_user_info(session: AsyncSession, user_id: int) -> UserMe:
-    repo = AuthRepository(session)
-    logger.debug("Fetching user info for user_id=%s", user_id)
-    info = await repo.get_user_info(user_id)
-    if info is None:
-        logger.warning("User info fetch failed: user_id=%s not found", user_id)
-        raise UserDoesNotExists
-    logger.debug("User info fetched for user_id=%s", user_id)
-    return UserMe.model_validate(info)
+async def get_user_info(session: AsyncSession, user_id: int, token: UUID) -> UserMe:
+    async with session.begin():
+        info = await AuthRepository(session).get_user_info(user_id, token)
+        if not info:
+            raise SessionExpired
+        return info

@@ -1,36 +1,42 @@
 import datetime
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
-from starlette import status
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import MutableHeaders
+from starlette.responses import JSONResponse
 
 from config import settings
 from services.redis_service import check_rate_limit
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        client = request.client
-        if client is None:
-            return JSONResponse(
-                status_code=status.HTTP_423_LOCKED,
-                content={"detail": "Cannot get ip address"},
+class RateLimitMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        client = scope.get("client")
+        if not client:
+            return await JSONResponse({"detail": "Client address unavailable"}, 400)(
+                scope, receive, send
             )
-        ip = client.host
-        allowed, total, reset_time = await check_rate_limit(
-            f"rate_limit:{ip}", settings.rate_limit, 60
+        allowed, total, reset = await check_rate_limit(
+            f"rate_limit:{client[0]}", settings.rate_limit, 60
         )
-        if allowed:
-            response = await call_next(request)
-        else:
-            response = JSONResponse(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                content={"detail": "Too many requests"},
+
+        async def with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-RateLimit-Limit"] = str(settings.rate_limit)
+                headers["X-RateLimit-Remaining"] = str(
+                    max(0, settings.rate_limit - total)
+                )
+                headers["X-RateLimit-Reset"] = datetime.datetime.fromtimestamp(
+                    reset, tz=datetime.UTC
+                ).strftime("%H:%M:%S")
+            await send(message)
+
+        if not allowed:
+            return await JSONResponse({"detail": "Too many requests"}, 429)(
+                scope, receive, with_headers
             )
-        response.headers["X-RateLimit-Limit"] = str(settings.rate_limit)
-        response.headers["X-RateLimit-Remaining"] = str(settings.rate_limit - total)
-        response.headers["X-RateLimit-Reset"] = datetime.datetime.strftime(
-            datetime.datetime.fromtimestamp(reset_time, tz=datetime.UTC), "%H:%M:%S"
-        )
-        return response
+        await self.app(scope, receive, with_headers)

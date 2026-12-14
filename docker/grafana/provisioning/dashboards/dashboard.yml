@@ -8,6 +8,5 @@ providers:
     disableDeletion: false
     editable: true
     allowUiUpdates: true
-    apiVersion: v2
     options:
       path: /etc/grafana/provisioning/dashboards

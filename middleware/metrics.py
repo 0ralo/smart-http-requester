@@ -1,11 +1,5 @@
-"""Middleware for collecting Prometheus metrics."""
-
 import time
 
-from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware
-
-from services.logger import logger
 from services.metrics import (
     get_endpoint_name,
     http_request_duration_seconds,
@@ -16,67 +10,43 @@ from services.metrics import (
 )
 
 
-class MetricsMiddleware(BaseHTTPMiddleware):
-    """Middleware to collect HTTP metrics."""
+class MetricsMiddleware:
+    def __init__(self, app):
+        self.app = app
 
-    async def dispatch(self, request: Request, call_next) -> None:
-        # Get endpoint name for labeling
-        endpoint = get_endpoint_name(request.url.path)
-        method = request.method
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        method = scope["method"]
+        if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}:
+            method = "OTHER"
+        labels = (method, get_endpoint_name(scope["path"]))
+        active = http_requests_in_progress.labels(*labels)
+        active.inc()
+        start = time.perf_counter()
+        status = 500
+        sent = received = 0
 
-        # Record request size
+        async def read():
+            nonlocal received
+            msg = await receive()
+            received += len(msg.get("body", b""))
+            return msg
+
+        async def write(msg):
+            nonlocal status, sent
+            if msg["type"] == "http.response.start":
+                status = msg["status"]
+            sent += len(msg.get("body", b""))
+            await send(msg)
+
         try:
-            body_size = int(request.headers.get("content-length", 0))
-        except ValueError:
-            body_size = 0
-
-        if body_size > 0:
-            http_request_size_bytes.labels(method=method, endpoint=endpoint).observe(
-                body_size
-            )
-
-        # Mark request as in progress
-        http_requests_in_progress.labels(method=method, endpoint=endpoint).inc()
-
-        # Record start time
-        start_time = time.time()
-
-        logger.debug("HTTP request started: method=%s endpoint=%s", method, endpoint)
-        try:
-            # Process request
-            response = await call_next(request)
-
-            # Record duration
-            duration = time.time() - start_time
-            http_request_duration_seconds.labels(
-                method=method, endpoint=endpoint
-            ).observe(duration)
-
-            # Record total requests and status
-            status_code = response.status_code
-            http_requests_total.labels(
-                method=method, endpoint=endpoint, status=status_code
-            ).inc()
-
-            # Record response size if available
-            if "content-length" in response.headers:
-                try:
-                    response_size = int(response.headers["content-length"])
-                    http_response_size_bytes.labels(
-                        method=method, endpoint=endpoint
-                    ).observe(response_size)
-                except ValueError:
-                    pass
-
-            logger.debug(
-                "HTTP request completed: method=%s endpoint=%s status=%s duration=%.4fs",
-                method,
-                endpoint,
-                response.status_code,
-                duration,
-            )
-            return response
-
+            await self.app(scope, read, write)
         finally:
-            # Decrement in-progress counter
-            http_requests_in_progress.labels(method=method, endpoint=endpoint).dec()
+            active.dec()
+            http_request_duration_seconds.labels(*labels).observe(
+                time.perf_counter() - start
+            )
+            http_requests_total.labels(*labels, status).inc()
+            http_request_size_bytes.labels(*labels).observe(received)
+            http_response_size_bytes.labels(*labels).observe(sent)
