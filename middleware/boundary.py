@@ -28,7 +28,6 @@ class RequestLimit:
         rejected = JSONResponse({"detail": "Request exceeds 1 MiB"}, 413)
         if lengths and int(lengths[0]) > MAX_REQUEST_BYTES:
             return await rejected(scope, receive, send)
-        # Also bound chunked requests, regardless of the advertised length.
         body = bytearray()
         while True:
             message = await receive()

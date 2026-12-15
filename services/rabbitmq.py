@@ -31,8 +31,6 @@ async def connect():
 async def declare_topology(channel):
     main = await channel.declare_exchange(TASK_EXCHANGE, "direct", durable=True)
     dlx = await channel.declare_exchange(DLX_EXCHANGE, "direct", durable=True)
-    # RabbitMQ queue arguments are immutable. Retain the original key on the
-    # main queue and bind it as an alias on the one-second retry queue.
     queue = await channel.declare_queue(
         TASK_QUEUE,
         durable=True,
@@ -120,8 +118,6 @@ class Publisher:
 
 
 class QueueDepth:
-    """Passive inspection on the metrics endpoint, independent of the relay."""
-
     def __init__(self):
         self.connection = None
         self.channel = None

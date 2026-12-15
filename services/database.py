@@ -35,6 +35,5 @@ async def database_ping() -> bool:
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:
-    # The domain layer owns transaction boundaries, including read-only requests.
     async with async_session() as session:
         yield session

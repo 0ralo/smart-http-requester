@@ -104,7 +104,6 @@ _PUBLIC_FIELDS = {
 
 
 def _safe_location(location):
-    # Unknown keys can themselves contain secrets. Preserve batch positions.
     safe = []
     for part in location:
         if isinstance(part, int) or part in _PUBLIC_FIELDS:
@@ -116,7 +115,6 @@ def _safe_location(location):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(_: Request, exc: RequestValidationError):
-    # FastAPI defaults include rejected values, possibly a password or a private URL.
     errors = [
         {
             "loc": _safe_location(item["loc"]),

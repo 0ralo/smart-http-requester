@@ -1,12 +1,11 @@
-from dataclasses import dataclass
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-@dataclass(frozen=True)
-class Event:
+class Event(BaseModel):
     id: UUID
     task_id: UUID
     expected_count: int
@@ -48,7 +47,6 @@ async def settle(session: AsyncSession, event: Event, error: str | None):
 
 
 # Go and Rust have 45 s handler deadlines and check redelivery after 60 s.
-# Give their normal recovery path priority before handling abandoned rows.
 _RECOVER = text("""
     WITH stale AS (
         SELECT id FROM tasks
@@ -67,7 +65,6 @@ _RECOVER = text("""
 
 async def recover(session: AsyncSession) -> int:
     rows = (await session.execute(_RECOVER)).all()
-    # The trigger created a backup retry. Here the relay is the primary sender.
     pending = [r.id for r in rows if r.status == "pending"]
     if pending:
         await session.execute(
