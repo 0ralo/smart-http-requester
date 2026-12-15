@@ -1,5 +1,3 @@
-"""Create local Compose credentials exactly once. Never overwrite an existing .env."""
-
 import os
 import secrets
 from pathlib import Path

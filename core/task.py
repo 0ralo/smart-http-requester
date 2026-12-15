@@ -1,5 +1,3 @@
-"""Admission checks. Workers must check each actual network destination again."""
-
 import asyncio
 import ipaddress
 import re
@@ -32,8 +30,7 @@ _DENIED_SUFFIXES = (
     "onion",
     "arpa",
 )
-# Only accept currently allocated IPv6 unicast space. Keep this table in
-# sync with the copies embedded in both network clients.
+
 _IPV6_UNICAST = ipaddress.ip_network("2000::/3")
 _DENIED_NETWORKS = tuple(
     ipaddress.ip_network(line)

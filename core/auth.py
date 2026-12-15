@@ -21,7 +21,6 @@ def hash_password(password: str) -> bytes:
 
 
 def check_password(password: str, hashed_password: bytes) -> bool:
-    # Continue to verify existing credentials after changing USE_ARGON.
     try:
         if hashed_password.startswith(b"$argon2"):
             return _hasher.verify(hashed_password, password)
@@ -35,8 +34,6 @@ def check_password(password: str, hashed_password: bytes) -> bool:
 
 
 async def password_job(func, *args):
-    # Bound submissions too. Cancellation of an HTTP request cannot stop a hash
-    # already running in a thread, so release capacity only on actual completion.
     await _slots.acquire()
     try:
         result = asyncio.get_running_loop().run_in_executor(_pool, partial(func, *args))
